@@ -1,6 +1,6 @@
 module github.com/conneroisu/groq-go
 
-go 1.23.2
+go 1.25
 
 require (
 	github.com/buger/jsonparser v1.1.1

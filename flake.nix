@@ -1,88 +1,103 @@
 {
-  description = "Description for the project";
+  description = "A development shell for go";
 
   inputs = {
-    devenv-root = {
-      url = "file+file:///dev/null";
-      flake = false;
-    };
-    flake-parts.url = "github:hercules-ci/flake-parts";
-    nixpkgs.url = "github:cachix/devenv-nixpkgs/rolling";
-    devenv.url = "github:cachix/devenv";
-    nix2container.url = "github:nlewo/nix2container";
-    nix2container.inputs.nixpkgs.follows = "nixpkgs";
-    mk-shell-bin.url = "github:rrbutani/nix-mk-shell-bin";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    flake-utils.url = "github:numtide/flake-utils";
+    treefmt-nix.url = "github:numtide/treefmt-nix";
+    treefmt-nix.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  nixConfig = {
-    extra-trusted-public-keys = "devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw=";
-    extra-substituters = "https://devenv.cachix.org";
-  };
-
-  outputs = inputs @ {
-    flake-parts,
-    devenv-root,
+  outputs = {
+    nixpkgs,
+    flake-utils,
+    treefmt-nix,
     ...
   }:
-    flake-parts.lib.mkFlake {inherit inputs;} {
-      imports = [
-        inputs.devenv.flakeModule
-      ];
-      systems = ["x86_64-linux" "i686-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin"];
+    flake-utils.lib.eachDefaultSystem (system: let
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [
+          (final: prev: {
+            # Add your overlays here
+            # Example:
+            # my-overlay = final: prev: {
+            #   my-package = prev.callPackage ./my-package { };
+            # };
+            final.buildGoModule = prev.buildGo125Module;
+            buildGoModule = prev.buildGo125Module;
+          })
+        ];
+      };
 
-      perSystem = {
-        config,
-        self',
-        inputs',
-        pkgs,
-        system,
-        ...
-      }: {
-        devenv.shells.default = {
-          devenv.root = let
-            devenvRootFileContent = builtins.readFile devenv-root.outPath;
-          in
-            pkgs.lib.mkIf (devenvRootFileContent != "") devenvRootFileContent;
+      rooted = exec:
+        builtins.concatStringsSep "\n"
+        [
+          ''REPO_ROOT="$(git rev-parse --show-toplevel)"''
+          exec
+        ];
 
-          name = "groq-go";
+      scripts = {
+        dx = {
+          exec = rooted ''$EDITOR "$REPO_ROOT"/flake.nix'';
+          description = "Edit flake.nix";
+        };
+        gx = {
+          exec = rooted ''$EDITOR "$REPO_ROOT"/go.mod'';
+          description = "Edit go.mod";
+        };
+      };
 
-          imports = [
-          ];
+      scriptPackages =
+        pkgs.lib.mapAttrs
+        (
+          name: script:
+            pkgs.writeShellApplication {
+              inherit name;
+              text = script.exec;
+              runtimeInputs = script.deps or [];
+            }
+        )
+        scripts;
 
-          languages.go = {
-            enable = true;
-            package = pkgs.go;
-          };
+      treefmtModule = {
+        projectRootFile = "flake.nix";
+        programs = {
+          alejandra.enable = true; # Nix formatter
+          gofmt.enable = true; # Go formatter
+          golines.enable = true; # Go formatter (Shorter lines)
+          goimports.enable = true; # Go formatter (Organize/Clean imports)
+        };
+      };
+    in {
+      devShells.default = pkgs.mkShell {
+        name = "dev";
 
-          packages = with pkgs; [
-            # Go Tools
+        # Available packages on https://search.nixos.org/packages
+        packages = with pkgs;
+          [
+            alejandra # Nix
+            nixd
+            statix
+            deadnix
+
+            go_1_25 # Go Tools
             air
-            templ
-            podman
-            esbuild
-            buf
-            pprof
             golangci-lint
-            golangci-lint-langserver
+            gopls
             revive
+            golines
+            golangci-lint-langserver
             gomarkdoc
             gotests
             gotools
+            gotestsum
             reftools
-          ];
-
-          enterShell = ''
-            export REPO_ROOT=$(git rev-parse --show-toplevel)
-          '';
-
-          scripts = {
-            generate.exec = ''
-              go generate -v ./...
-            '';
-          };
-        };
+            graphviz
+          ]
+          ++ builtins.attrValues scriptPackages;
       };
-      flake = {
-      };
-    };
+
+      formatter = treefmt-nix.lib.mkWrapper pkgs treefmtModule;
+    });
 }
