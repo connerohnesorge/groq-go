@@ -3,7 +3,7 @@ module github.com/conneroisu/groq-go
 go 1.25
 
 require (
-	github.com/buger/jsonparser v1.1.1
+	github.com/buger/jsonparser v1.1.2
 	github.com/gorilla/websocket v1.5.3
 	github.com/stretchr/testify v1.10.0
 )
