@@ -588,6 +588,19 @@ var (
 
 // # [Audio](https://console.groq.com/docs/api-reference#audio-transcription)
 
+// TimestampGranularity is the timestamp granularity for a transcription response.
+// uint8 bitmask, multiple values can be combined.
+// Only supported when response format is FormatVerboseJSON.
+type TimestampGranularity uint8
+
+const (
+	// TimestampGranularitySegment returns full metadata.
+	// This is the default granularity used by the API when not specified.
+	TimestampGranularitySegment TimestampGranularity = 1 << iota
+	// TimestampGranularityWord returns only word, start, and end timestamps.
+	TimestampGranularityWord
+)
+
 type (
 	// AudioRequest represents a request structure for audio API.
 	AudioRequest struct {
@@ -608,6 +621,8 @@ type (
 		Language string
 		// Format is the format for the response.
 		Format Format
+		// Granularities is the timestamp granularity for the transcription response.
+		Granularities TimestampGranularity
 	}
 	// AudioResponse represents a response structure for audio API.
 	AudioResponse struct {
@@ -749,6 +764,21 @@ func audioMultipartForm(request AudioRequest, b builders.FormBuilder) error {
 		err = b.WriteField("language", request.Language)
 		if err != nil {
 			return fmt.Errorf("writing language: %w", err)
+		}
+	}
+	// Create a form field for the timestamp granularities (if provided)
+	if request.Granularities > 0 {
+		if request.Granularities&TimestampGranularitySegment != 0 {
+			err = b.WriteField("timestamp_granularities[]", "segment")
+			if err != nil {
+				return fmt.Errorf("writing timestamp granularities: %w", err)
+			}
+		}
+		if request.Granularities&TimestampGranularityWord != 0 {
+			err = b.WriteField("timestamp_granularities[]", "word")
+			if err != nil {
+				return fmt.Errorf("writing timestamp granularities: %w", err)
+			}
 		}
 	}
 	return b.Close()
